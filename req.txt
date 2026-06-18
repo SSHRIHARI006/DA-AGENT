@@ -1,0 +1,12 @@
+django>=5.0
+django-ninja>=1.1
+langchain-core
+langchain-google-genai
+langchain-ollama
+langgraph
+pydantic>=2.0
+python-dotenv
+pandas
+pyarrow>=17.0.0
+matplotlib
+docker
