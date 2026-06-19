@@ -14,3 +14,4 @@ class ExecutionResult(BaseModel):
     stdout: str
     stderr: str
     artifact_path: Optional[str] = None
+    artifact_paths: Optional[list[str]] = None

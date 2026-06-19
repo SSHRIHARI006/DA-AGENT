@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: python manage.py runserver 0.0.0.0:8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - SECRET_KEY=${SECRET_KEY:-django-insecure-local-mvp-key-change-this-in-production}
+      - DEBUG=True
+      - OLLAMA_HOST=http://ollama:11434
+    depends_on:
+      - ollama
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: chainlit run frontend/app.py --port 8001 --host 0.0.0.0
+    ports:
+      - "8001:8001"
+    volumes:
+      - .:/app
+    environment:
+      - DJANGO_API_URL=http://backend:8000/api/core
+    depends_on:
+      - backend
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  ollama_data:

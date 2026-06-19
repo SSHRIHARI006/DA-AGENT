@@ -3,6 +3,8 @@ from django.urls import path
 from django.views.generic import RedirectView
 from ninja import NinjaAPI
 from apps.core.api import router as core_router
+from django.conf import settings
+from django.conf.urls.static import static
 
 # Initialize the main API engine
 api = NinjaAPI(title="Enterprise Agentic Data Analyst MVP")
@@ -16,3 +18,6 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', api.urls),  # All API routes now live under /api/
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

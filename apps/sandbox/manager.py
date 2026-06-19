@@ -21,13 +21,22 @@ class SandboxManager:
                 cls._instance.image_name = "da-agent-sandbox:latest"
             return cls._instance
 
-    def run_code(self, code_content: str, parquet_filename: str, timeout_seconds: int = 30) -> ExecutionResult:
+    def run_code(self, code_content: str, dataset_dir: str, timeout_seconds: int = 30) -> ExecutionResult:
+        """
+        Execute `code_content` inside a sandbox mounted at `dataset_dir`.
+        Returns created artifacts relative to `dataset_dir` in `artifact_paths`.
+        """
         with self._run_lock:
-            media_dir = os.path.join(settings.BASE_DIR, "media")
-            os.makedirs(media_dir, exist_ok=True)
+            os.makedirs(dataset_dir, exist_ok=True)
 
             script_filename = f"worker_exec_{threading.get_ident()}.py"
-            script_path = os.path.join(media_dir, script_filename)
+            script_path = os.path.join(dataset_dir, script_filename)
+
+            # Snapshot files before execution
+            before_files = set()
+            for root, _, files in os.walk(dataset_dir):
+                for fn in files:
+                    before_files.add(os.path.relpath(os.path.join(root, fn), dataset_dir))
 
             with open(script_path, "w", encoding="utf-8") as file_obj:
                 file_obj.write(code_content)
@@ -37,7 +46,7 @@ class SandboxManager:
                 container = self.client.containers.create(
                     image=self.image_name,
                     command=f"python /workspace/{script_filename}",
-                    volumes={media_dir: {"bind": "/workspace", "mode": "rw"}},
+                    volumes={dataset_dir: {"bind": "/workspace", "mode": "rw"}},
                     working_dir="/workspace",
                     network_disabled=True,
                     mem_limit="512m",
@@ -52,18 +61,27 @@ class SandboxManager:
                 stdout = container.logs(stdout=True, stderr=False).decode("utf-8", errors="replace")
                 stderr = container.logs(stdout=False, stderr=True).decode("utf-8", errors="replace")
 
-                artifact_path = None
-                if parquet_filename:
-                    candidate = os.path.join(media_dir, parquet_filename)
-                    if os.path.exists(candidate):
-                        artifact_path = candidate
+                # Snapshot after execution and compute new artifacts (excluding our script)
+                after_files = set()
+                for root, _, files in os.walk(dataset_dir):
+                    for fn in files:
+                        rel = os.path.relpath(os.path.join(root, fn), dataset_dir)
+                        after_files.add(rel)
+
+                created = sorted(list(after_files - before_files))
+                # Remove the script file from created if present
+                if script_filename in created:
+                    created.remove(script_filename)
+
+                artifact_paths = created if created else None
 
                 return ExecutionResult(
                     success=exit_code == 0,
                     exit_code=exit_code,
                     stdout=stdout,
                     stderr=stderr,
-                    artifact_path=artifact_path,
+                    artifact_path=None,
+                    artifact_paths=artifact_paths,
                 )
             except ReadTimeout:
                 if container is not None:
@@ -76,6 +94,7 @@ class SandboxManager:
                     exit_code=124,
                     stdout="",
                     stderr=f"Execution timed out after {timeout_seconds}s.",
+                    artifact_paths=None,
                 )
             except Exception as exc:
                 if "timed out" in str(exc).lower() or "timeout" in str(exc).lower():
@@ -89,12 +108,14 @@ class SandboxManager:
                         exit_code=124,
                         stdout="",
                         stderr=f"Execution timed out after {timeout_seconds}s.",
+                        artifact_paths=None,
                     )
                 return ExecutionResult(
                     success=False,
                     exit_code=1,
                     stdout="",
                     stderr=str(exc),
+                    artifact_paths=None,
                 )
             finally:
                 if container is not None:
